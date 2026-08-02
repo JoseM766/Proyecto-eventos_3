@@ -1,5 +1,6 @@
 import * as usersRepository from "../repositories/users.repository.js";
-import { hashPassword } from "../utils/hash.js";
+import { hashPassword, comparePassword } from "../utils/hash.js";
+import { generateToken } from "../utils/jwt.js";
 import {
   hasRequiredRegisterFields,
   isValidEmail,
@@ -7,8 +8,6 @@ import {
   normalizeEmail,
 } from "../utils/validators.js";
 
-// Errores de negocio identificados por código, para que el controller
-// pueda mapearlos al status HTTP correspondiente.
 export class ServiceError extends Error {
   constructor(code, message) {
     super(message);
@@ -38,7 +37,6 @@ export const registerUser = async ({ first_name, last_name, email, password }) =
 
   const hashedPassword = await hashPassword(password);
 
-  // El rol nunca se toma del body: siempre se registra como "user".
   const newUser = await usersRepository.createUser({
     first_name,
     last_name,
@@ -54,4 +52,30 @@ export const registerUser = async ({ first_name, last_name, email, password }) =
     email: newUser.email,
     role: newUser.role,
   };
+};
+
+export const loginUser = async ({ email, password }) => {
+  if (!email || !password) {
+    throw new ServiceError("MISSING_FIELDS", "Faltan campos obligatorios");
+  }
+
+  const normalizedEmail = normalizeEmail(email);
+  const user = await usersRepository.findUserByEmail(normalizedEmail);
+
+  if (!user) {
+    throw new ServiceError("INVALID_CREDENTIALS", "Credenciales inválidas");
+  }
+
+  const passwordMatches = await comparePassword(password, user.password);
+  if (!passwordMatches) {
+    throw new ServiceError("INVALID_CREDENTIALS", "Credenciales inválidas");
+  }
+
+  const token = generateToken({
+    id: user._id,
+    email: user.email,
+    role: user.role,
+  });
+
+  return token;
 };
